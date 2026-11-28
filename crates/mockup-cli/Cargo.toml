@@ -1,0 +1,12 @@
+[package]
+name = "mockup-cli"
+description = "Command-line batch renderer (later)."
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "mockup"
+path = "src/main.rs"
+
+[dependencies]
+mockup-core.workspace = true

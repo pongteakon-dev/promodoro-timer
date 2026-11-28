@@ -1,0 +1,11 @@
+{
+  "$comment": "Placeholder. The real format will list PNG layers and the 4 screen corners the homography maps onto.",
+  "id": "hello-template",
+  "name": "Hello Template",
+  "version": 1,
+  "size": { "width": 1600, "height": 1200 },
+  "layers": [],
+  "screen": {
+    "corners": [[0, 0], [1600, 0], [1600, 1200], [0, 1200]]
+  }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "mockup-desktop"
+description = "Mockup Studio desktop app (Tauri v2)"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+# The `_lib` suffix keeps the lib name distinct from the bin name
+# (a Windows quirk, see https://github.com/rust-lang/cargo/issues/8519).
+name = "mockup_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mockup-core.workspace = true
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true

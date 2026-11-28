@@ -1,0 +1,12 @@
+{
+  "name": "mockup-studio",
+  "private": true,
+  "scripts": {
+    "dev:desktop": "pnpm --filter @mockup/desktop tauri dev",
+    "dev:web": "pnpm --filter @mockup/web dev",
+    "build:desktop": "pnpm --filter @mockup/desktop tauri build",
+    "build:web": "pnpm --filter @mockup/web build",
+    "typecheck": "pnpm -r exec tsc --noEmit",
+    "test": "cargo test --workspace"
+  }
+}

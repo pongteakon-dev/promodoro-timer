@@ -1,0 +1,4 @@
+# pnpm workspace: every JS package in the repo.
+packages:
+  - "apps/*"
+  - "packages/*"

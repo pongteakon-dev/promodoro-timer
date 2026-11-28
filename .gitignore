@@ -1,0 +1,19 @@
+# Rust
+/target/
+# Tauri-generated capability schemas
+apps/desktop/src-tauri/gen/schemas
+# wasm-pack output
+crates/mockup-wasm/pkg/
+
+# JS
+node_modules
+dist
+dist-ssr
+*.local
+*.log
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store

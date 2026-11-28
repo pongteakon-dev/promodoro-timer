@@ -1,0 +1,13 @@
+[package]
+name = "mockup-wasm"
+description = "wasm-bindgen wrapper that exposes mockup-core to the web app."
+version.workspace = true
+edition.workspace = true
+
+[lib]
+# cdylib = the .wasm file the browser loads. rlib lets `cargo test` work natively.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mockup-core.workspace = true
+wasm-bindgen = "0.2"
