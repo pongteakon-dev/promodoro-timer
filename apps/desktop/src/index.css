@@ -1,3 +1,2 @@
 @import "tailwindcss";
-/* Tailwind scans this app's files automatically. Also scan the shared UI package. */
 @source "../../../packages/ui/src";

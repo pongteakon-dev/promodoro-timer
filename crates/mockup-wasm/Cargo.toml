@@ -5,7 +5,6 @@ version.workspace = true
 edition.workspace = true
 
 [lib]
-# cdylib = the .wasm file the browser loads. rlib lets `cargo test` work natively.
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

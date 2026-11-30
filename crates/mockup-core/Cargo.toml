@@ -4,5 +4,4 @@ description = "The rendering engine: templates, homography, compositing."
 version.workspace = true
 edition.workspace = true
 
-# Later: image, rayon, serde. Add them when you write the code that uses them.
 [dependencies]

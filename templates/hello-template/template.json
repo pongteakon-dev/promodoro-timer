@@ -1,5 +1,4 @@
 {
-  "$comment": "Placeholder. The real format will list PNG layers and the 4 screen corners the homography maps onto.",
   "id": "hello-template",
   "name": "Hello Template",
   "version": 1,

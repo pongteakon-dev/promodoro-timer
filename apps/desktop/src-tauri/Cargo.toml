@@ -5,8 +5,6 @@ version.workspace = true
 edition.workspace = true
 
 [lib]
-# The `_lib` suffix keeps the lib name distinct from the bin name
-# (a Windows quirk, see https://github.com/rust-lang/cargo/issues/8519).
 name = "mockup_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
