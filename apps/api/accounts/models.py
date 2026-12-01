@@ -5,7 +5,10 @@ from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.contrib.postgres.fields import ArrayField
 from django.core.validators import MinLengthValidator
 from django.db import models
+from django.db.models import Value
 from django.db.models.functions import Length, Lower
+from django.db.models.lookups import Exact
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -36,6 +39,27 @@ class User(AbstractUser):
                 violation_error_message="A user with that email already exists.",
             ),
         ]
+
+    @classmethod
+    def find_by_email(cls, email):
+        return cls.objects.filter(Exact(Lower("email"), Lower(Value(email)))).first()
+
+    @property
+    def is_pending(self):
+        return (
+            self.is_active
+            and not self.is_staff
+            and not self.is_superuser
+            and not self.has_usable_password()
+            and self.last_login is None
+            and self.email_verified_at is None
+            and not self.linked_accounts.exists()
+        )
+
+    def mark_email_verified(self):
+        if self.email_verified_at is None:
+            self.email_verified_at = timezone.now()
+            self.save(update_fields=["email_verified_at", "updated_at"])
 
 
 class LinkedAccount(models.Model):

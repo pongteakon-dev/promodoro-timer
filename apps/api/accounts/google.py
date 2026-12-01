@@ -5,7 +5,6 @@ from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from django.conf import settings
 from django.core import signing
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 from accounts.models import LinkedAccount, User
@@ -33,6 +32,10 @@ ERRORS = {
         "Please sign in using a different method."
     ),
     "google_taken": "This Google account is already linked to another user.",
+    "verify_email_first": (
+        "Please verify your email address before linking this Google account. "
+        "You can do this by using Forgot password."
+    ),
 }
 
 
@@ -102,21 +105,33 @@ def get_google_user(profile):
     return account.user
 
 
+def get_pending_user(email):
+    match = User.find_by_email(email)
+    if match is None:
+        return None
+    user = User.objects.select_for_update().get(pk=match.pk)
+    return user if user.is_pending else None
+
+
 @transaction.atomic
 def create_google_user(profile):
     email = profile["email"]
 
     if not profile["email_verified"]:
         raise GoogleError("email_not_verified")
-    if email_in_use(email):
+
+    user = get_pending_user(email)
+    if email_in_use(email, ignore_user=user):
         raise GoogleError("email_taken")
 
-    user = User.objects.create_user(
-        username=f"user_{secrets.token_hex(6)}",
-        email=email,
-        password=secrets.token_urlsafe(32),
-        email_verified_at=timezone.now(),
-    )
+    if user is None:
+        user = User(
+            username=f"user_{secrets.token_hex(6)}",
+            email=User.objects.normalize_email(email),
+        )
+    user.set_password(secrets.token_urlsafe(32))
+    user.save()
+    user.mark_email_verified()
     user.linked_accounts.create(
         provider="google",
         provider_account_id=profile["sub"],
@@ -137,6 +152,8 @@ def link_google(user, profile):
         raise GoogleError("email_not_verified")
     if email_in_use(profile["email"], ignore_user=user):
         raise GoogleError("email_in_use")
+    if not same_email and not user.email_verified_at:
+        raise GoogleError("verify_email_first")
 
     account = account or LinkedAccount(
         user=user, provider="google", provider_account_id=profile["sub"]
@@ -148,6 +165,8 @@ def link_google(user, profile):
     try:
         with transaction.atomic():
             account.save()
+            if same_email:
+                user.mark_email_verified()
     except IntegrityError:
         raise GoogleError("google_failed")
     return account

@@ -1,43 +1,92 @@
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.validators import RegexValidator
+from django.db import IntegrityError, transaction
 from django.db.models import Value
 from django.db.models.functions import Lower
 from django.db.models.lookups import Exact
 from rest_framework import serializers
 
+from accounts.emails import send_forgot_password_email, send_signup_email
 from accounts.google import read_code
 from accounts.models import User
 
+ascii_only = RegexValidator(r"^[\x00-\x7f]+\Z", "Enter a valid email address.")
 
-class SignupSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = ["email", "username", "password"]
-        extra_kwargs = {"password": {"write_only": True, "trim_whitespace": False}}
 
-    def validate(self, attrs):
-        user = User(**attrs)
-        user.full_clean()
-        validate_password(user.password, user)
-        return attrs
+class EmailField(serializers.EmailField):
+    def __init__(self, **kwargs):
+        super().__init__(max_length=254, validators=[ascii_only], **kwargs)
 
-    def create(self, validated_data):
-        return User.objects.create_user(**validated_data)
+
+class SignupSerializer(serializers.Serializer):
+    email = EmailField()
+    username = serializers.CharField()
+
+    def validate_username(self, username):
+        username = User.normalize_username(username)
+        User._meta.get_field("username").run_validators(username)
+        if User.objects.filter(Exact(Lower("username"), Lower(Value(username)))).exists():
+            raise serializers.ValidationError("A user with that username already exists.")
+        return username
+
+    def save(self):
+        email = self.validated_data["email"]
+        user = User.find_by_email(email)
+        if user is None:
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(self.validated_data["username"], email)
+            except IntegrityError:
+                user = User.find_by_email(email)
+        if user is None:
+            raise serializers.ValidationError("Please try again.")
+        send_signup_email(user)
 
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField()
+    email = EmailField()
     password = serializers.CharField(trim_whitespace=False)
 
     def validate(self, attrs):
-        same_email = Exact(Lower("email"), Lower(Value(attrs["email"])))
-        match = User.objects.filter(same_email).first()
+        match = User.find_by_email(attrs["email"])
         username = match.username if match else ""
 
         user = authenticate(username=username, password=attrs["password"])
         if user is None:
             raise serializers.ValidationError("Wrong email or password.")
         return {"user": user}
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = EmailField()
+
+    def save(self):
+        user = User.find_by_email(self.validated_data["email"])
+        if user and user.is_active:
+            send_forgot_password_email(user)
+
+
+class SetPasswordSerializer(serializers.Serializer):
+    uid = serializers.UUIDField()
+    token = serializers.CharField()
+    password = serializers.CharField(max_length=128, trim_whitespace=False)
+
+    def validate(self, attrs):
+        users = User.objects.select_for_update()
+        user = users.filter(pk=attrs["uid"], is_active=True).first()
+        if not default_token_generator.check_token(user, attrs["token"]):
+            raise serializers.ValidationError("This link is invalid or has expired.")
+        validate_password(attrs["password"], user)
+        return {"user": user, "password": attrs["password"]}
+
+    def save(self):
+        user = self.validated_data["user"]
+        user.set_password(self.validated_data["password"])
+        user.save(update_fields=["password", "updated_at"])
+        user.mark_email_verified()
+        return user
 
 
 class GoogleCodeSerializer(serializers.Serializer):

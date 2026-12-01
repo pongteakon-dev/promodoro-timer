@@ -1,0 +1,4 @@
+{% autoescape off %}{{ message }}
+
+{{ button }}: {{ url }}
+{% endautoescape %}

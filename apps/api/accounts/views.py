@@ -5,13 +5,14 @@ from urllib.parse import urlsplit
 from authlib.common.errors import AuthlibBaseError
 from django.conf import settings
 from django.contrib.auth import login, logout
+from django.db import transaction
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from joserfc.errors import JoseError
 from requests import RequestException
-from rest_framework.generics import CreateAPIView, GenericAPIView, ListAPIView, RetrieveAPIView
+from rest_framework.generics import GenericAPIView, ListAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -19,11 +20,20 @@ from rest_framework.views import APIView
 from accounts.google import get_google_profile, get_google_user, link_google, make_code, oauth
 from accounts.models import User
 from accounts.serializers import (
+    ForgotPasswordSerializer,
     GoogleCodeSerializer,
     ListUserSerializer,
     LoginSerializer,
     MeSerializer,
+    SetPasswordSerializer,
     SignupSerializer,
+)
+from accounts.throttles import (
+    LoginEmailThrottle,
+    LoginIPThrottle,
+    SendMailEmailThrottle,
+    SendMailIPThrottle,
+    SetPasswordIPThrottle,
 )
 
 
@@ -33,15 +43,50 @@ def csrf(request):
 
 
 @method_decorator(csrf_protect, name="dispatch")
-class Signup(CreateAPIView):
-    serializer_class = SignupSerializer
+class SendMailView(GenericAPIView):
     permission_classes = [AllowAny]
+    throttle_classes = [SendMailIPThrottle]
+
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        throttle = SendMailEmailThrottle()
+        if not throttle.allow_request(request, self):
+            self.throttled(request, throttle.wait())
+
+        serializer.save()
+        return Response(status=204)
+
+
+class Signup(SendMailView):
+    serializer_class = SignupSerializer
+
+
+class ForgotPassword(SendMailView):
+    serializer_class = ForgotPasswordSerializer
+
+
+@method_decorator(csrf_protect, name="dispatch")
+class SetPassword(GenericAPIView):
+    serializer_class = SetPasswordSerializer
+    permission_classes = [AllowAny]
+    throttle_classes = [SetPasswordIPThrottle]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        login(request, user)
+        return Response(MeSerializer(user).data)
 
 
 @method_decorator(csrf_protect, name="dispatch")
 class Login(GenericAPIView):
     serializer_class = LoginSerializer
     permission_classes = [AllowAny]
+    throttle_classes = [LoginIPThrottle, LoginEmailThrottle]
 
     def post(self, request):
         serializer = self.get_serializer(data=request.data)

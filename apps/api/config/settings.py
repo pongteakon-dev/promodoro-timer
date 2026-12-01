@@ -12,6 +12,9 @@ env = environ.Env(
     GOOGLE_CLIENT_SECRET=(str, ""),
     WEB_URL=(str, "http://localhost:5173"),
     DESKTOP_URL=(str, "promodoro://app"),
+    NUM_PROXIES=(int, 0),
+    RESEND_API_KEY=(str, ""),
+    DEFAULT_FROM_EMAIL=(str, "Promodoro <onboarding@resend.dev>"),
 )
 env.read_env(BASE_DIR / ".env")
 
@@ -82,6 +85,37 @@ GOOGLE_CLIENT_SECRET = env("GOOGLE_CLIENT_SECRET")
 WEB_URL = env("WEB_URL")
 DESKTOP_URL = env("DESKTOP_URL")
 CLIENT_URLS = {"web": WEB_URL, "desktop": DESKTOP_URL}
+
+RESEND_API_KEY = env("RESEND_API_KEY")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL")
+
+if DEBUG and not RESEND_API_KEY:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+
+EMAIL_HOST = "smtp.resend.com"
+EMAIL_PORT = 587
+EMAIL_USE_TLS = True
+EMAIL_HOST_USER = "resend"
+EMAIL_HOST_PASSWORD = RESEND_API_KEY
+EMAIL_TIMEOUT = 10
+
+PASSWORD_RESET_TIMEOUT = 60 * 60
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "login_ip": "60/min",
+        "login_email": "10/min",
+        "send_mail_ip": "100/hour",
+        "send_mail_email": "5/hour",
+        "set_password_ip": "60/min",
+    },
+    "NUM_PROXIES": env("NUM_PROXIES"),
+}
 
 SESSION_COOKIE_AGE = env("SESSION_LIFETIME_DAYS") * 24 * 60 * 60
 SESSION_COOKIE_SECURE = not DEBUG
