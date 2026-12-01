@@ -4,16 +4,14 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /usr/local/bin/uv
 
 WORKDIR /app
 ENV UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONUNBUFFERED=1 \
-    PATH="/app/.venv/bin:$PATH"
+    PATH="/opt/venv/bin:$PATH"
 
-COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-install-project
-
-COPY alembic.ini ./
-COPY migrations ./migrations
-COPY src ./src
+COPY pyproject.toml uv.lock ./
 RUN uv sync --locked
 
+COPY . .
+
 EXPOSE 8000
-CMD ["fastapi", "dev", "src/api/main.py", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
