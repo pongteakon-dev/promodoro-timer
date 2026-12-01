@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Frame, Readout } from "./Frame";
 import { usePlatform } from "./platform";
 import { TrafficLightButton } from "./TrafficLightButton";
 
-export function Editor() {
+export function Editor({ action, left }: { action?: ReactNode; left?: ReactNode }) {
   const platform = usePlatform();
   const [message, setMessage] = useState("…");
 
@@ -11,12 +12,8 @@ export function Editor() {
   }, [platform]);
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-neutral-100 text-neutral-900">
-      <h1 className="text-3xl font-bold">Mockup Studio</h1>
+    <Frame action={action} left={left} right={<Readout label={`Engine (${platform.name})`}>{message}</Readout>}>
       <TrafficLightButton />
-      <p className="text-sm text-neutral-500">
-        [{platform.name}] {message}
-      </p>
-    </main>
+    </Frame>
   );
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mockup Studio",
+  "productName": "Promodoro",
   "version": "0.1.0",
   "identifier": "com.mockupstudio.app",
   "build": {
@@ -12,9 +12,15 @@
   "app": {
     "windows": [
       {
-        "title": "Mockup Studio",
+        "title": "Promodoro",
         "width": 900,
-        "height": 640
+        "height": 640,
+        "minWidth": 640,
+        "minHeight": 480,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 19, "y": 26 },
+        "backgroundColor": "#ffe6df"
       }
     ],
     "security": {

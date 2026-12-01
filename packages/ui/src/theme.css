@@ -1,0 +1,27 @@
+@import "@fontsource-variable/anybody/standard.css";
+@import "@fontsource-variable/hanken-grotesk";
+
+@theme {
+  --color-blush: #ffc9bd;
+  --color-blush-light: #ffe6df;
+  --color-ink: #3a0a1e;
+  --color-ink-soft: #6b2a41;
+  --color-brick: #a3190f;
+  --color-alarm: #8c0f1f;
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --font-display: "Anybody Variable", system-ui, sans-serif;
+}
+
+body {
+  background: linear-gradient(var(--color-blush-light) 35%, var(--color-blush)) fixed var(--color-blush-light);
+  color: var(--color-ink);
+}
+
+.title {
+  font-family: var(--font-display);
+  font-stretch: 112%;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}

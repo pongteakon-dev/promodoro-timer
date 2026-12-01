@@ -1,2 +1,11 @@
 @import "tailwindcss";
+@import "@mockup/ui/theme.css";
 @source "../../../packages/ui/src";
+
+html {
+  overscroll-behavior: none;
+}
+
+button {
+  cursor: default;
+}

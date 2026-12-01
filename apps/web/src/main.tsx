@@ -1,13 +1,14 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { Editor, PlatformProvider } from "@mockup/ui";
+import { PlatformProvider } from "@mockup/ui";
+import { App } from "./App";
 import { webPlatform } from "./platform";
 import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <PlatformProvider platform={webPlatform}>
-      <Editor />
+      <App />
     </PlatformProvider>
   </React.StrictMode>,
 );
