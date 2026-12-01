@@ -17,3 +17,4 @@ dist-ssr
 __pycache__/
 .python-version
 .venv
+.env
