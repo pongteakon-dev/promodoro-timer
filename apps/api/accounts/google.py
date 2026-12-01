@@ -7,7 +7,7 @@ from django.core import signing
 from django.db import IntegrityError, transaction
 from rest_framework.exceptions import APIException
 
-from accounts.models import LinkedAccount, User
+from accounts.models import LinkedAccount, User, generate_username
 
 oauth = OAuth()
 oauth.register(
@@ -25,6 +25,9 @@ ERRORS = {
     "email_taken": (
         "This email address is already associated with an existing account. "
         "Please sign in using a different method."
+    ),
+    "google_already_linked": (
+        "You already have a Google account connected. Disconnect it before connecting another."
     ),
     "google_failed": "We couldn't complete the request with Google. Please try again.",
     "google_sign_in_off": (
@@ -126,7 +129,7 @@ def create_google_user(profile):
 
     if user is None:
         user = User(
-            username=f"user_{secrets.token_hex(6)}",
+            username=generate_username(),
             email=User.objects.normalize_email(email),
         )
     user.set_password(secrets.token_urlsafe(32))
@@ -142,12 +145,16 @@ def create_google_user(profile):
     return user
 
 
+@transaction.atomic
 def link_google(user, profile):
+    User.objects.select_for_update().get(pk=user.pk)
     account = get_google_account(profile)
     same_email = profile["email"].lower() == user.email.lower()
 
     if account and account.user_id != user.id:
         raise GoogleError("google_taken")
+    if account is None and user.linked_accounts.filter(provider="google").exists():
+        raise GoogleError("google_already_linked")
     if not profile["email_verified"]:
         raise GoogleError("email_not_verified")
     if email_in_use(profile["email"], ignore_user=user):

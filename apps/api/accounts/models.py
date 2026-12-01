@@ -1,3 +1,5 @@
+import re
+import secrets
 import uuid
 
 from django.contrib.auth.models import AbstractUser
@@ -9,6 +11,12 @@ from django.db.models import Value
 from django.db.models.functions import Length, Lower
 from django.db.models.lookups import Exact
 from django.utils import timezone
+
+GENERATED_USERNAME = re.compile(r"user_[0-9a-f]{12}", re.IGNORECASE)
+
+
+def generate_username():
+    return f"user_{secrets.token_hex(6)}"
 
 
 class User(AbstractUser):
@@ -56,6 +64,10 @@ class User(AbstractUser):
             and not self.linked_accounts.exists()
         )
 
+    @property
+    def needs_username(self):
+        return GENERATED_USERNAME.fullmatch(self.username) is not None
+
     def mark_email_verified(self):
         if self.email_verified_at is None:
             self.email_verified_at = timezone.now()
@@ -79,6 +91,10 @@ class LinkedAccount(models.Model):
             models.UniqueConstraint(
                 fields=["provider", "provider_account_id"],
                 name="linked_account_provider_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "provider"],
+                name="linked_account_user_provider_uniq",
             ),
         ]
 

@@ -5,14 +5,20 @@ from urllib.parse import urlsplit
 from authlib.common.errors import AuthlibBaseError
 from django.conf import settings
 from django.contrib.auth import login, logout
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from joserfc.errors import JoseError
 from requests import RequestException
-from rest_framework.generics import GenericAPIView, ListAPIView, RetrieveAPIView
+from rest_framework.exceptions import ValidationError
+from rest_framework.generics import (
+    DestroyAPIView,
+    GenericAPIView,
+    ListAPIView,
+    RetrieveAPIView,
+)
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,6 +33,7 @@ from accounts.serializers import (
     MeSerializer,
     SetPasswordSerializer,
     SignupSerializer,
+    UsernameSerializer,
 )
 from accounts.throttles import (
     LoginEmailThrottle,
@@ -113,10 +120,38 @@ class Me(RetrieveAPIView):
         return self.request.user
 
 
+class ChooseUsername(GenericAPIView):
+    serializer_class = UsernameSerializer
+    permission_classes = [IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request):
+        user = User.objects.select_for_update().get(pk=request.user.pk)
+        if not user.needs_username:
+            raise ValidationError({"detail": "You've already chosen a username."})
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user.username = serializer.validated_data["username"]
+        try:
+            with transaction.atomic():
+                user.save(update_fields=["username", "updated_at"])
+        except IntegrityError:
+            raise ValidationError({"username": ["A user with that username already exists."]})
+        return Response(MeSerializer(user).data)
+
+
 class ListUsers(ListAPIView):
     queryset = User.objects.order_by("date_joined")
     serializer_class = ListUserSerializer
     permission_classes = [IsAdminUser]
+
+
+class UnlinkAccount(DestroyAPIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return self.request.user.linked_accounts.all()
 
 
 class ClientRedirect(HttpResponseRedirect):

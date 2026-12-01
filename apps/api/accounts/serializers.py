@@ -10,7 +10,7 @@ from rest_framework import serializers
 
 from accounts.emails import send_forgot_password_email, send_signup_email
 from accounts.google import read_code
-from accounts.models import User
+from accounts.models import GENERATED_USERNAME, LinkedAccount, User
 
 ascii_only = RegexValidator(r"^[\x00-\x7f]+\Z", "Enter a valid email address.")
 
@@ -20,16 +20,21 @@ class EmailField(serializers.EmailField):
         super().__init__(max_length=254, validators=[ascii_only], **kwargs)
 
 
-class SignupSerializer(serializers.Serializer):
-    email = EmailField()
+class UsernameSerializer(serializers.Serializer):
     username = serializers.CharField()
 
     def validate_username(self, username):
         username = User.normalize_username(username)
         User._meta.get_field("username").run_validators(username)
+        if GENERATED_USERNAME.fullmatch(username):
+            raise serializers.ValidationError("Choose a different username.")
         if User.objects.filter(Exact(Lower("username"), Lower(Value(username)))).exists():
             raise serializers.ValidationError("A user with that username already exists.")
         return username
+
+
+class SignupSerializer(UsernameSerializer):
+    email = EmailField()
 
     def save(self):
         email = self.validated_data["email"]
@@ -97,10 +102,25 @@ class GoogleCodeSerializer(serializers.Serializer):
         return {"profile": read_code(**attrs)}
 
 
+class LinkedAccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = LinkedAccount
+        fields = ["id", "provider", "email", "can_sign_in"]
+
+
 class MeSerializer(serializers.ModelSerializer):
+    linked_accounts = LinkedAccountSerializer(many=True, read_only=True)
+
     class Meta:
         model = User
-        fields = ["id", "email", "username"]
+        fields = [
+            "id",
+            "email",
+            "username",
+            "needs_username",
+            "email_verified_at",
+            "linked_accounts",
+        ]
 
 
 class ListUserSerializer(serializers.ModelSerializer):
