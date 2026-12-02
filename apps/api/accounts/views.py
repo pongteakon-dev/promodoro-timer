@@ -4,8 +4,8 @@ from urllib.parse import urlsplit
 
 from authlib.common.errors import AuthlibBaseError
 from django.conf import settings
-from django.contrib.auth import login, logout
-from django.db import IntegrityError, transaction
+from django.contrib.auth import login, logout, update_session_auth_hash
+from django.db import transaction
 from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -14,10 +14,10 @@ from joserfc.errors import JoseError
 from requests import RequestException
 from rest_framework.exceptions import ValidationError
 from rest_framework.generics import (
-    DestroyAPIView,
     GenericAPIView,
     ListAPIView,
     RetrieveAPIView,
+    get_object_or_404,
 )
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
@@ -35,6 +35,7 @@ from accounts.serializers import (
     SignupSerializer,
     UsernameSerializer,
 )
+from accounts.sessions import end_other_sessions, lock_session_user
 from accounts.throttles import (
     LoginEmailThrottle,
     LoginIPThrottle,
@@ -128,15 +129,13 @@ class ChooseUsername(GenericAPIView):
     def post(self, request):
         user = User.objects.select_for_update().get(pk=request.user.pk)
         if not user.needs_username:
-            raise ValidationError({"detail": "You've already chosen a username."})
+            raise ValidationError(
+                {"code": "username_chosen", "detail": "You've already chosen a username."}
+            )
 
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user.username = serializer.validated_data["username"]
-        try:
-            with transaction.atomic():
-                user.save(update_fields=["username", "updated_at"])
-        except IntegrityError:
+        if not user.take_username(serializer.validated_data["username"]):
             raise ValidationError({"username": ["A user with that username already exists."]})
         return Response(MeSerializer(user).data)
 
@@ -147,11 +146,18 @@ class ListUsers(ListAPIView):
     permission_classes = [IsAdminUser]
 
 
-class UnlinkAccount(DestroyAPIView):
+class UnlinkAccount(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-        return self.request.user.linked_accounts.all()
+    @transaction.atomic
+    def delete(self, request, pk):
+        user = lock_session_user(request)
+        account = get_object_or_404(user.linked_accounts, pk=pk)
+        account.delete()
+        if account.can_sign_in:
+            end_other_sessions(request)
+            update_session_auth_hash(request, user)
+        return Response(status=204)
 
 
 class ClientRedirect(HttpResponseRedirect):
@@ -188,6 +194,7 @@ class GoogleSignIn(GenericAPIView):
     serializer_class = GoogleCodeSerializer
     permission_classes = [AllowAny]
 
+    @transaction.atomic
     def post(self, request):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -200,8 +207,12 @@ class GoogleLink(GenericAPIView):
     serializer_class = GoogleCodeSerializer
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request):
+        user = lock_session_user(request)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        account = link_google(request.user, serializer.validated_data["profile"])
+        account = link_google(user, serializer.validated_data["profile"])
+        if account.can_sign_in:
+            update_session_auth_hash(request, user)
         return Response({"email": account.email, "can_sign_in": account.can_sign_in})

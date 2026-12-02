@@ -6,11 +6,12 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.contrib.postgres.fields import ArrayField
 from django.core.validators import MinLengthValidator
-from django.db import models
+from django.db import DatabaseError, models, transaction
 from django.db.models import Value
 from django.db.models.functions import Length, Lower
 from django.db.models.lookups import Exact
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 GENERATED_USERNAME = re.compile(r"user_[0-9a-f]{12}", re.IGNORECASE)
 
@@ -52,6 +53,26 @@ class User(AbstractUser):
     def find_by_email(cls, email):
         return cls.objects.filter(Exact(Lower("email"), Lower(Value(email)))).first()
 
+    @classmethod
+    def find_by_username(cls, username):
+        return cls.objects.filter(Exact(Lower("username"), Lower(Value(username)))).first()
+
+    @classmethod
+    def lock(cls, pk):
+        return cls.objects.select_for_update().filter(pk=pk).first()
+
+    @classmethod
+    def lock_if_pending(cls, match):
+        user = cls.lock(match.pk) if match else None
+        return user if user and user.is_pending else None
+
+    @classmethod
+    @transaction.atomic
+    def free_username(cls, username):
+        holder = cls.lock_if_pending(cls.find_by_username(username))
+        if holder:
+            holder.reset_username()
+
     @property
     def is_pending(self):
         return (
@@ -68,10 +89,37 @@ class User(AbstractUser):
     def needs_username(self):
         return GENERATED_USERNAME.fullmatch(self.username) is not None
 
+    def reset_username(self):
+        if not self.needs_username:
+            self.username = generate_username()
+            self.save(update_fields=["username", "updated_at"])
+
+    def take_username(self, username):
+        previous = self.username
+        try:
+            with transaction.atomic():
+                User.free_username(username)
+                self.username = username
+                self.save(update_fields=["username", "updated_at"])
+        except DatabaseError:
+            self.username = previous
+            return False
+        return True
+
     def mark_email_verified(self):
         if self.email_verified_at is None:
             self.email_verified_at = timezone.now()
             self.save(update_fields=["email_verified_at", "updated_at"])
+
+    def _get_session_auth_hash(self, secret=None):
+        auth_hash = super()._get_session_auth_hash(secret)
+        links = self.linked_accounts.filter(can_sign_in=True).order_by("pk")
+        link_ids = ",".join(str(pk) for pk in links.values_list("pk", flat=True))
+        if not link_ids:
+            return auth_hash
+        return salted_hmac(
+            "accounts.User.session", auth_hash + link_ids, secret=secret, algorithm="sha256"
+        ).hexdigest()
 
 
 class LinkedAccount(models.Model):

@@ -20,7 +20,6 @@ oauth.register(
 
 ERRORS = {
     "account_disabled": "This account has been disabled.",
-    "email_in_use": "This Google account's email address belongs to another user.",
     "email_not_verified": "Google has not verified this email address.",
     "email_taken": (
         "This email address is already associated with an existing account. "
@@ -93,6 +92,7 @@ def email_in_use(email, ignore_user=None):
     return users.exists() or accounts.exists()
 
 
+@transaction.atomic
 def get_google_user(profile):
     account = get_google_account(profile)
 
@@ -101,19 +101,16 @@ def get_google_user(profile):
             return create_google_user(profile)
         except IntegrityError:
             raise GoogleError("google_failed")
+
+    user = User.lock(account.user_id)
+    account = user and user.linked_accounts.filter(pk=account.pk).first()
+    if account is None:
+        raise GoogleError("google_failed")
     if not account.can_sign_in:
         raise GoogleError("google_sign_in_off")
-    if not account.user.is_active:
+    if not user.is_active:
         raise GoogleError("account_disabled")
-    return account.user
-
-
-def get_pending_user(email):
-    match = User.find_by_email(email)
-    if match is None:
-        return None
-    user = User.objects.select_for_update().get(pk=match.pk)
-    return user if user.is_pending else None
+    return user
 
 
 @transaction.atomic
@@ -123,15 +120,13 @@ def create_google_user(profile):
     if not profile["email_verified"]:
         raise GoogleError("email_not_verified")
 
-    user = get_pending_user(email)
+    user = User.lock_if_pending(User.find_by_email(email))
     if email_in_use(email, ignore_user=user):
         raise GoogleError("email_taken")
 
     if user is None:
-        user = User(
-            username=generate_username(),
-            email=User.objects.normalize_email(email),
-        )
+        user = User(email=User.objects.normalize_email(email))
+    user.username = generate_username()
     user.set_password(secrets.token_urlsafe(32))
     user.save()
     user.mark_email_verified()
@@ -147,7 +142,9 @@ def create_google_user(profile):
 
 @transaction.atomic
 def link_google(user, profile):
-    User.objects.select_for_update().get(pk=user.pk)
+    user = User.lock(user.pk)
+    if user is None:
+        raise GoogleError("google_failed")
     account = get_google_account(profile)
     same_email = profile["email"].lower() == user.email.lower()
 
@@ -157,8 +154,6 @@ def link_google(user, profile):
         raise GoogleError("google_already_linked")
     if not profile["email_verified"]:
         raise GoogleError("email_not_verified")
-    if email_in_use(profile["email"], ignore_user=user):
-        raise GoogleError("email_in_use")
     if not same_email and not user.email_verified_at:
         raise GoogleError("verify_email_first")
 

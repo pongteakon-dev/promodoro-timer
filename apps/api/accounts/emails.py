@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
+from django.core import signing
 from django.core.mail import send_mail
 from django.template.loader import render_to_string
 
@@ -29,17 +30,30 @@ def set_password_url(user):
     return f"{settings.WEB_URL}/set-password#uid={user.pk}&token={token}"
 
 
-def send_signup_email(user):
+def make_name(user, username):
+    return signing.dumps({"uid": str(user.pk), "username": username}, salt="signup-name")
+
+
+def read_name(user, name):
+    try:
+        data = signing.loads(name, salt="signup-name", max_age=settings.PASSWORD_RESET_TIMEOUT)
+    except (signing.BadSignature, UnicodeError):
+        return None
+    return data["username"] if data["uid"] == str(user.pk) else None
+
+
+def send_signup_email(user, username):
     if not user.is_active:
         return
     if user.is_pending:
         send_button_email(
             user.email,
             "Finish creating your account",
-            "Choose a password to finish creating your account. This link expires in 1 hour. "
+            "Choose a password to finish creating your account with the username "
+            f'"{username}". This link expires in 1 hour. '
             "If you didn't sign up, you can ignore this email.",
             "Set your password",
-            set_password_url(user),
+            f"{set_password_url(user)}&name={make_name(user, username)}",
         )
     else:
         send_button_email(
