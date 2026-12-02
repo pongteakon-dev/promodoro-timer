@@ -1,7 +1,7 @@
 import { textLink } from "@mockup/ui";
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { setPassword } from "../api";
+import { Link, useLocation, useNavigate } from "react-router";
+import { setPassword, type PasswordLink } from "../api";
 import { Heading, Page } from "../AuthLayout";
 import { useAuth } from "../AuthProvider";
 import {
@@ -14,25 +14,26 @@ import {
   useSubmit,
 } from "../form";
 
-function readLink() {
-  const params = new URLSearchParams(location.hash.slice(1));
-  return { uid: params.get("uid") ?? "", token: params.get("token") ?? "" };
+function readLink(hash: string): PasswordLink {
+  const params = new URLSearchParams(hash.slice(1));
+  const name = params.get("name");
+  return {
+    uid: params.get("uid") ?? "",
+    token: params.get("token") ?? "",
+    ...(name && { name }),
+  };
 }
 
 export function SetPassword() {
-  const { setUser } = useAuth();
+  const { hash, pathname } = useLocation();
   const navigate = useNavigate();
-  const [link] = useState(readLink);
-  const [password, setValue] = useState("");
-  const { form, pending, message, fields, onSubmit, clear } = useSubmit(async () => {
-    const user = await setPassword(link.uid, link.token, password);
-    setUser(user);
-    navigate("/", { replace: true });
-  }, () => ({ password: checkPassword(password) }));
+  const [link, setLink] = useState(() => readLink(hash));
 
   useEffect(() => {
-    history.replaceState(history.state, "", location.pathname);
-  }, []);
+    if (!hash) return;
+    setLink(readLink(hash));
+    navigate(pathname, { replace: true });
+  }, [hash, pathname, navigate]);
 
   if (!link.uid || !link.token) {
     return (
@@ -49,6 +50,21 @@ export function SetPassword() {
     );
   }
 
+  return <PasswordForm key={JSON.stringify(link)} link={link} />;
+}
+
+function PasswordForm({ link }: { link: PasswordLink }) {
+  const { setUser } = useAuth();
+  const navigate = useNavigate();
+  const [password, setValue] = useState("");
+  const { form, pending, message, fields, onSubmit, clear } = useSubmit(
+    async (cancel) => {
+      setUser(await setPassword(link, password, cancel));
+      navigate("/", { replace: true });
+    },
+    () => ({ password: checkPassword(password) }),
+  );
+
   const missing = PASSWORD_LENGTH - password.length;
   return (
     <Page>
@@ -59,7 +75,7 @@ export function SetPassword() {
         noValidate
         className="flex flex-col gap-4"
       >
-        <FormMessage>{message || fields.uid || fields.token || ""}</FormMessage>
+        <FormMessage>{message}</FormMessage>
         <FieldGroup>
           <Field
             name="password"

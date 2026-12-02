@@ -1,7 +1,7 @@
 import { cornerLink, Frame, quietButton, textLink } from "@mockup/ui";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ApiError, forgotPassword, logout, unlinkAccount, type LinkedAccount } from "../api";
+import { ApiError, describe, forgotPassword, unlinkAccount, type LinkedAccount } from "../api";
 import { useAuth } from "../AuthProvider";
 import { GoogleButton } from "../form";
 import { startGoogle } from "../google";
@@ -70,7 +70,7 @@ function GoogleRow({ account, onUnlink }: { account: LinkedAccount; onUnlink: ()
 }
 
 export function Account() {
-  const { user, setUser } = useAuth();
+  const { user, updateUser, refresh, logOut } = useAuth();
   const [note, setNote] = useState("");
   if (!user) return null;
   const google = user.linked_accounts.filter((account) => account.provider === "google");
@@ -80,7 +80,7 @@ export function Account() {
     try {
       await action();
     } catch (error) {
-      setNote(error instanceof ApiError ? error.message : "");
+      setNote(describe(error));
     }
   };
 
@@ -91,19 +91,19 @@ export function Account() {
     });
   const unlink = (account: LinkedAccount) =>
     attempt(async () => {
-      await unlinkAccount(account.id).catch((error) => {
+      try {
+        await unlinkAccount(account.id);
+        updateUser(user.id, (current) => ({
+          ...current,
+          linked_accounts: current.linked_accounts.filter(({ id }) => id !== account.id),
+        }));
+      } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 404) throw error;
-      });
-      setUser({
-        ...user,
-        linked_accounts: user.linked_accounts.filter(({ id }) => id !== account.id),
-      });
+        const me = await refresh();
+        const gone = me?.id === user.id && !me.linked_accounts.some(({ id }) => id === account.id);
+        if (!gone) return setNote(`${account.email} wasn't disconnected. Try again.`);
+      }
       setNote(`${account.email} is disconnected.`);
-    });
-  const leave = () =>
-    attempt(async () => {
-      await logout();
-      setUser(null);
     });
 
   return (
@@ -131,13 +131,15 @@ export function Account() {
           ))}
         </dl>
         {google.length === 0 && (
-          <GoogleButton onClick={() => startGoogle("link")}>Connect Google</GoogleButton>
+          <GoogleButton onClick={() => attempt(() => startGoogle("link", user.id))}>
+            Connect Google
+          </GoogleButton>
         )}
         <div className="grid grid-cols-2 gap-3">
           <button type="button" className={quietButton} onClick={sendLink}>
             {user.email_verified_at ? "Change password" : "Verify email"}
           </button>
-          <button type="button" className={quietButton} onClick={leave}>
+          <button type="button" className={quietButton} onClick={() => attempt(logOut)}>
             Log out
           </button>
         </div>

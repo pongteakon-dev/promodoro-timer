@@ -1,4 +1,4 @@
-import { Frame, primaryButton } from "@mockup/ui";
+import { Frame, primaryButton, resetEditor } from "@mockup/ui";
 import {
   createContext,
   useCallback,
@@ -9,13 +9,17 @@ import {
   type ReactNode,
 } from "react";
 import { Navigate, Outlet } from "react-router";
-import { getMe, type User } from "./api";
+import { getMe, logout, session, type User } from "./api";
 
 interface Auth {
   user: User | null;
   status: "loading" | "ready" | "error";
+  wasLoggedOut: boolean;
   setUser: (user: User | null) => void;
-  refresh: () => Promise<void>;
+  updateUser: (id: string, change: (user: User) => User) => void;
+  refresh: () => Promise<User | null | undefined>;
+  logOut: () => Promise<void>;
+  clearLoggedOut: () => void;
 }
 
 const AuthContext = createContext<Auth | null>(null);
@@ -29,31 +33,101 @@ export function useAuth() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<User | null>(null);
   const [status, setStatus] = useState<Auth["status"]>("loading");
+  const [wasLoggedOut, setWasLoggedOut] = useState(false);
 
   const latest = useRef(0);
+  const refreshing = useRef(0);
+  const leaving = useRef(false);
+
+  const clearLoggedOut = useCallback(() => setWasLoggedOut(false), []);
 
   const setUser = useCallback((next: User | null) => {
+    const id = next?.id ?? null;
+    if (session.userId !== id) resetEditor();
+    session.userId = id;
     latest.current += 1;
     setUserState(next);
     setStatus("ready");
+    setWasLoggedOut(false);
   }, []);
 
-  const refresh = useCallback(async () => {
-    latest.current += 1;
-    const request = latest.current;
+  const updateUser = useCallback((id: string, change: (user: User) => User) => {
+    if (leaving.current) return;
+    setUserState((current) => (current?.id === id ? change(current) : current));
+  }, []);
+
+  const adopt = useCallback(
+    (next: User | null) => {
+      const lost = Boolean(session.userId) && !next && !leaving.current;
+      setUser(next);
+      setWasLoggedOut(lost);
+    },
+    [setUser],
+  );
+
+  const load = useCallback(
+    async (background: boolean) => {
+      latest.current += 1;
+      const request = latest.current;
+      refreshing.current += 1;
+      try {
+        const me = await getMe();
+        if (request === latest.current) adopt(me);
+        return me;
+      } catch {
+        if (request !== latest.current) return;
+        setStatus((now) => (background && now === "ready" ? now : "error"));
+      } finally {
+        refreshing.current -= 1;
+      }
+    },
+    [adopt],
+  );
+
+  const refresh = useCallback(() => load(false), [load]);
+
+  const refreshInBackground = useCallback(() => {
+    if (!refreshing.current) load(true);
+  }, [load]);
+
+  const logOut = useCallback(async () => {
+    if (leaving.current) return;
+    leaving.current = true;
     try {
-      const me = await getMe();
-      if (request === latest.current) setUser(me);
-    } catch {
-      if (request === latest.current) setStatus("error");
+      await logout();
+      setUser(null);
+    } catch (error) {
+      if (session.userId) {
+        refreshInBackground();
+        throw error;
+      }
+    } finally {
+      leaving.current = false;
     }
-  }, [setUser]);
+  }, [setUser, refreshInBackground]);
 
   useEffect(() => {
+    session.onChange = adopt;
     refresh();
-  }, [refresh]);
+  }, [adopt, refresh]);
 
-  return <AuthContext value={{ user, status, setUser, refresh }}>{children}</AuthContext>;
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshInBackground();
+    };
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refreshInBackground();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [refreshInBackground]);
+
+  const auth = { user, status, wasLoggedOut, setUser, updateUser, refresh, logOut, clearLoggedOut };
+  return <AuthContext value={auth}>{children}</AuthContext>;
 }
 
 function ServerUnreachable() {
@@ -75,7 +149,7 @@ export function RequireUser() {
   const { user, status } = useAuth();
   if (status === "loading") return <div className="min-h-dvh" aria-busy="true" />;
   if (status === "error") return <ServerUnreachable />;
-  return user ? <Outlet /> : <Navigate to="/login" replace />;
+  return user ? <Outlet key={user.id} /> : <Navigate to="/login" replace />;
 }
 
 export function RequireUsername() {

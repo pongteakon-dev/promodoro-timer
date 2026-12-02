@@ -1,6 +1,6 @@
 import { quietButton } from "@mockup/ui";
 import { useState } from "react";
-import { ApiError, forgotPassword, signup } from "../api";
+import { describe, forgotPassword, signup } from "../api";
 import { Actions, Heading, Page } from "../AuthLayout";
 import {
   checkEmail,
@@ -24,7 +24,7 @@ function CheckEmail({ email, onBack }: { email: string; onBack: () => void }) {
       await forgotPassword(email);
       setNote("Sent again. It can take a minute to arrive.");
     } catch (error) {
-      setNote(error instanceof ApiError ? error.message : "");
+      setNote(describe(error));
     }
     setPending(false);
   };
@@ -54,7 +54,7 @@ export function Signup() {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [sent, setSent] = useState(false);
-  const { form, pending, message, fields, onSubmit, clear } = useSubmit(
+  const { form, pending, message, fields, onSubmit, clear, fail } = useSubmit(
     async () => {
       await signup(email.trim(), username.trim());
       setSent(true);
@@ -98,7 +98,9 @@ export function Signup() {
         </FieldGroup>
         <Actions>
           <SubmitButton pending={pending}>Create account</SubmitButton>
-          <GoogleButton onClick={() => startGoogle("sign-in")}>Sign up with Google</GoogleButton>
+          <GoogleButton onClick={() => startGoogle("sign-in").catch(fail)}>
+            Sign up with Google
+          </GoogleButton>
         </Actions>
       </form>
     </Page>

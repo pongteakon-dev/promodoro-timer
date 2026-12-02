@@ -1,6 +1,6 @@
 import { cornerLink, primaryButton, quietButton } from "@mockup/ui";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, type FieldErrors } from "./api";
+import { ApiError, describe, type FieldErrors } from "./api";
 
 interface FieldProps {
   name: string;
@@ -68,11 +68,17 @@ export function FieldGroup({ children }: { children: ReactNode }) {
   );
 }
 
-export function useSubmit(action: () => Promise<void>, validate: () => FieldErrors) {
+export function useSubmit(
+  action: (cancel: AbortSignal) => Promise<void>,
+  validate: () => FieldErrors,
+) {
   const form = useRef<HTMLFormElement>(null);
+  const sending = useRef<AbortController>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [fields, setFields] = useState<FieldErrors>({});
+
+  useEffect(() => () => sending.current?.abort(), []);
 
   const showErrors = (errors: FieldErrors) => {
     setFields(errors);
@@ -81,21 +87,30 @@ export function useSubmit(action: () => Promise<void>, validate: () => FieldErro
     );
   };
 
+  const fail = (error: unknown) => {
+    const errors = error instanceof ApiError ? error.fields : {};
+    const shown = Object.keys(errors).filter((name) => form.current?.elements.namedItem(name));
+    const hidden = Object.keys(errors).filter((name) => !shown.includes(name));
+    const text = [error instanceof ApiError && error.message, ...hidden.map((name) => errors[name])];
+    setMessage(text.filter(Boolean).join(" ") || (shown.length ? "" : describe(error)));
+    showErrors(errors);
+  };
+
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending) return;
+    if (sending.current) return;
     setMessage("");
     const problems = Object.entries(validate()).filter(([, text]) => text);
     if (problems.length) return showErrors(Object.fromEntries(problems));
+    const { signal } = (sending.current = new AbortController());
     setPending(true);
     setFields({});
     try {
-      await action();
+      await action(signal);
     } catch (error) {
-      if (!(error instanceof ApiError)) throw error;
-      setMessage(error.message);
-      showErrors(error.fields);
+      if (!signal.aborted) fail(error);
     } finally {
+      sending.current = null;
       setPending(false);
     }
   };
@@ -105,7 +120,7 @@ export function useSubmit(action: () => Promise<void>, validate: () => FieldErro
     setFields(({ [name]: _, ...rest }) => rest);
   };
 
-  return { form, pending, message, fields, onSubmit, clear };
+  return { form, pending, message, fields, onSubmit, clear, fail };
 }
 
 export function FormMessage({ children }: { children: string }) {

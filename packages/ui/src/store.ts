@@ -18,3 +18,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       return { light: LIGHTS[(i + 1) % LIGHTS.length], count: state.count + 1 };
     }),
 }));
+
+export function resetEditor() {
+  useEditorStore.setState(useEditorStore.getInitialState());
+}

@@ -1,28 +1,37 @@
 import { cornerLink, Frame } from "@mockup/ui";
 import { useState } from "react";
 import { Navigate } from "react-router";
-import { ApiError, chooseUsername, logout } from "../api";
+import { ApiError, chooseUsername, describe } from "../api";
 import { Heading } from "../AuthLayout";
 import { useAuth } from "../AuthProvider";
 import { checkUsername, Field, FieldGroup, FormMessage, SubmitButton, useSubmit } from "../form";
 
 export function ChooseUsername() {
-  const { user, setUser } = useAuth();
+  const { user, updateUser, refresh, logOut } = useAuth();
   const [username, setUsername] = useState("");
   const [note, setNote] = useState("");
   const { form, pending, message, fields, onSubmit, clear } = useSubmit(
-    async () => setUser(await chooseUsername(username.trim())),
+    async () => {
+      if (!user) return;
+      try {
+        const named = await chooseUsername(username.trim());
+        updateUser(user.id, () => named);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "username_chosen") throw error;
+        await refresh();
+      }
+    },
     () => ({ username: checkUsername(username.trim()) }),
   );
 
   if (!user?.needs_username) return <Navigate to="/" replace />;
 
   const leave = async () => {
+    setNote("");
     try {
-      await logout();
-      setUser(null);
+      await logOut();
     } catch (error) {
-      setNote(error instanceof ApiError ? error.message : "");
+      setNote(describe(error));
     }
   };
 

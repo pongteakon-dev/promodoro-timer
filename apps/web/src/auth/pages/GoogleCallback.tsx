@@ -1,46 +1,52 @@
 import { primaryButton, quietButton } from "@mockup/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ApiError, googleLink, googleSignIn } from "../api";
+import { ApiError, describe, getMe, googleLink, googleSignIn, LOGGED_OUT } from "../api";
 import { Actions, Heading, Page } from "../AuthLayout";
 import { useAuth } from "../AuthProvider";
-import { takeGoogleFlow } from "../google";
+import { forgetGoogleFlow, readGoogleFlow } from "../google";
 
 const FAILED = "We couldn't complete the request with Google. Please try again.";
 
+async function checkSameUser(userId?: string) {
+  const me = await getMe();
+  if (!me) throw new ApiError(LOGGED_OUT, 0);
+  if (me.id === userId) return;
+  throw new ApiError(
+    `You're logged in as ${me.email} now. Log in to the account you want to connect.`,
+    0,
+  );
+}
+
 export function GoogleCallback() {
-  const { setUser, refresh } = useAuth();
+  const { user, status, setUser, refresh } = useAuth();
   const navigate = useNavigate();
   const started = useRef(false);
-  const [error, setError] = useState("");
-  const [linking, setLinking] = useState(false);
+  const [code] = useState(() => new URLSearchParams(location.hash.slice(1)).get("code"));
+  const [flow] = useState(readGoogleFlow);
+  const [error, setError] = useState(code && flow ? "" : FAILED);
+  const linking = flow?.mode === "link";
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    history.replaceState(history.state, "", location.pathname);
+    forgetGoogleFlow();
+    if (!code || !flow) return;
 
     const finish = async () => {
-      const code = new URLSearchParams(location.hash.slice(1)).get("code");
-      const flow = takeGoogleFlow();
-      history.replaceState(history.state, "", location.pathname);
-      setLinking(flow?.mode === "link");
-      if (!code || !flow) return setError(FAILED);
-
-      try {
-        if (flow.mode === "link") {
-          await googleLink(code, flow.verifier);
-          await refresh();
-          navigate("/account", { replace: true });
-        } else {
-          setUser(await googleSignIn(code, flow.verifier));
-          navigate("/", { replace: true });
-        }
-      } catch (reason) {
-        setError(reason instanceof ApiError && reason.message ? reason.message : FAILED);
+      if (flow.mode === "link") {
+        await checkSameUser(flow.userId);
+        await googleLink(code, flow.verifier);
+        await refresh();
+        navigate("/account", { replace: true });
+      } else {
+        setUser(await googleSignIn(code, flow.verifier));
+        navigate("/", { replace: true });
       }
     };
-    finish();
-  }, [navigate, refresh, setUser]);
+    finish().catch((reason) => setError(describe(reason)));
+  }, [code, flow, navigate, refresh, setUser]);
 
   if (!error) {
     return (
@@ -52,17 +58,26 @@ export function GoogleCallback() {
     );
   }
 
+  if (!linking && status === "loading") return <div className="min-h-dvh" aria-busy="true" />;
+
+  const guestTitle = user ? "You're still logged in" : "You're not logged in yet";
   return (
     <Page>
       <div role="alert">
-        <Heading title={linking ? "Google wasn't connected" : "You're not logged in yet"}>{error}</Heading>
+        <Heading title={linking ? "Google wasn't connected" : guestTitle}>{error}</Heading>
       </div>
       <Actions>
-        {linking ? (
+        {linking && (
           <Link to="/account" className={quietButton}>
             Back to your account
           </Link>
-        ) : (
+        )}
+        {!linking && user && (
+          <Link to="/" className={primaryButton}>
+            Back to the app
+          </Link>
+        )}
+        {!linking && !user && (
           <>
             <Link to="/login" className={primaryButton}>
               Back to log in

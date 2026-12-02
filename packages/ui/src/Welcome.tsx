@@ -1,15 +1,16 @@
 import { useState, type ReactNode } from "react";
 import { primaryButton } from "./buttons";
 import { Frame } from "./Frame";
+import { readItem, useSaveStatus, writeItem } from "./storage";
 
 const KEY = "welcomed";
 
 export function FirstLaunch({ children }: { children: ReactNode }) {
-  const [welcomed, setWelcomed] = useState(() => localStorage.getItem(KEY) === "yes");
+  const [welcomed, setWelcomed] = useState(() => readItem(KEY) === "yes");
   if (welcomed) return children;
 
   const start = () => {
-    localStorage.setItem(KEY, "yes");
+    if (!writeItem(KEY, "yes")) useSaveStatus.setState({ failed: true });
     setWelcomed(true);
   };
 

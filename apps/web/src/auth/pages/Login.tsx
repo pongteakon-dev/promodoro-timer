@@ -1,7 +1,7 @@
 import { textLink } from "@mockup/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { login } from "../api";
+import { LOGGED_OUT, login } from "../api";
 import { Actions, Heading, Page } from "../AuthLayout";
 import { useAuth } from "../AuthProvider";
 import {
@@ -16,19 +16,25 @@ import {
 import { startGoogle } from "../google";
 
 export function Login() {
-  const { setUser } = useAuth();
+  const { setUser, wasLoggedOut, clearLoggedOut } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const { form, pending, message, fields, onSubmit, clear } = useSubmit(
-    async () => setUser(await login(email.trim(), password)),
+  const [notice, setNotice] = useState(wasLoggedOut ? LOGGED_OUT : "");
+  const { form, pending, message, fields, onSubmit, clear, fail } = useSubmit(
+    async (cancel) => {
+      setNotice("");
+      setUser(await login(email.trim(), password, cancel));
+    },
     () => ({ email: checkEmail(email), password: password ? "" : "Enter your password." }),
   );
+
+  useEffect(clearLoggedOut, [clearLoggedOut]);
 
   return (
     <Page action="signup">
       <Heading title="Welcome back" />
       <form ref={form} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <FormMessage>{message}</FormMessage>
+        <FormMessage>{message || notice}</FormMessage>
         <FieldGroup>
           <Field
             name="email"
@@ -58,7 +64,9 @@ export function Login() {
         </FieldGroup>
         <Actions>
           <SubmitButton pending={pending}>Log in</SubmitButton>
-          <GoogleButton onClick={() => startGoogle("sign-in")}>Log in with Google</GoogleButton>
+          <GoogleButton onClick={() => startGoogle("sign-in").catch(fail)}>
+            Log in with Google
+          </GoogleButton>
         </Actions>
       </form>
       <p className="text-center text-sm">
